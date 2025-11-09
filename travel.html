@@ -1,0 +1,236 @@
+ALTER TABLE trips ADD COLUMN latitude REAL;
+ALTER TABLE trips ADD COLUMN longitude REAL;
+ALTER TABLE trips ADD COLUMN image TEXT;
+ALTER TABLE trips ADD COLUMN cost REAL;
+import sqlite3 from "sqlite3";
+import { open } from "sqlite";
+
+const db = await open({ filename: "database.sqlite", driver: sqlite3.Database });
+
+await db.exec(`
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT UNIQUE NOT NULL,
+    password TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS trips (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER,
+    title TEXT NOT NULL,
+    location TEXT,
+    date TEXT,
+    description TEXT,
+    FOREIGN KEY(user_id) REFERENCES users(id)
+);
+`);
+app.post("/trips", async (req, res) => {
+  const { userId, title, location, date, description, latitude, longitude, image, cost } = req.body;
+  if (!title) return res.status(400).json({ message: "Название путешествия обязательно" });
+
+  await db.run(`
+    INSERT INTO trips 
+    (user_id, title, location, date, description, latitude, longitude, image, cost)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [userId, title, location || "", date || "", description || "", latitude || null, longitude || null, image || "", cost || 0]
+  );
+  res.json({ message: "Путешествие добавлено" });
+});
+app.get("/trips", async (req, res) => {
+  const trips = await db.all(`
+    SELECT t.*, u.username 
+    FROM trips t
+    JOIN users u ON t.user_id = u.id
+    ORDER BY t.date DESC
+  `);
+  res.json(trips);
+});
+import express from "express";
+import bodyParser from "body-parser";
+import sqlite3 from "sqlite3";
+import { open } from "sqlite";
+
+const app = express();
+app.use(bodyParser.json());
+app.use(express.static("public"));
+
+const db = await open({ filename: "database.sqlite", driver: sqlite3.Database });
+
+// Регистрация пользователя
+app.post("/register", async (req, res) => {
+  const { username, password } = req.body;
+  try {
+    await db.run("INSERT INTO users (username, password) VALUES (?, ?)", [username, password]);
+    res.json({ message: "Пользователь зарегистрирован" });
+  } catch (e) {
+    res.status(400).json({ message: "Имя пользователя занято" });
+  }
+});
+
+// Вход пользователя
+app.post("/login", async (req, res) => {
+  const { username, password } = req.body;
+  const user = await db.get("SELECT * FROM users WHERE username = ? AND password = ?", [username, password]);
+  if (user) res.json({ message: "Успешный вход", userId: user.id });
+  else res.status(401).json({ message: "Неверные данные" });
+});
+
+// Добавление записи о путешествии
+app.post("/trips", async (req, res) => {
+  const { userId, title, location, date, description } = req.body;
+  if (!title) return res.status(400).json({ message: "Название путешествия обязательно" });
+
+  await db.run("INSERT INTO trips (user_id, title, location, date, description) VALUES (?, ?, ?, ?, ?)",
+    [userId, title, location || "", date || "", description || ""]);
+  res.json({ message: "Путешествие добавлено" });
+});
+
+// Получение всех путешествий пользователя
+app.get("/trips/:userId", async (req, res) => {
+  const { userId } = req.params;
+  const trips = await db.all("SELECT * FROM trips WHERE user_id = ?", [userId]);
+  res.json(trips);
+});
+
+const PORT = 3000;
+app.listen(PORT, () => console.log(`Сервер запущен на http://localhost:${PORT}`));
+<h2>Путешествия других пользователей</h2>
+<div id="allTripsList"></div>
+// Получение путешествий всех пользователей
+async function fetchAllTrips() {
+  const res = await fetch("/trips");
+  const trips = await res.json();
+  const listDiv = document.getElementById("allTripsList");
+  listDiv.innerHTML = trips.map(t => `
+    <div class="border p-2 rounded bg-white my-2">
+      <h3>${t.title} — ${t.username}</h3>
+      <p>${t.location || ""} | ${t.date || ""}</p>
+      <p>${t.description || ""}</p>
+      ${t.latitude && t.longitude ? `<p>Геопозиция: ${t.latitude.toFixed(4)}, ${t.longitude.toFixed(4)}</p>` : ""}
+      ${t.cost ? `<p>Стоимость: $${t.cost}</p>` : ""}
+      ${t.image ? `<img src="${t.image}" alt="Фото места" width="200"/>` : ""}
+    </div>
+  `).join("");
+}
+
+// Вызов при загрузке страницы
+window.onload = () => {
+  const params = new URLSearchParams(window.location.search);
+  const userId = params.get("userId");
+  if (userId) fetchTrips(userId); // свои путешествия
+  fetchAllTrips();                  // путешествия других пользователей
+};
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Travel App</title>
+<script src="script.js" defer></script>
+</head>
+<body>
+<h1>Travel App</h1>
+
+<h2>Регистрация</h2>
+<input id="regUsername" placeholder="Имя пользователя">
+<input id="regPassword" type="password" placeholder="Пароль">
+<button id="registerBtn">Зарегистрироваться</button>
+
+<h2>Вход</h2>
+<input id="loginUsername" placeholder="Имя пользователя">
+<input id="loginPassword" type="password" placeholder="Пароль">
+<button id="loginBtn">Войти</button>
+</body>
+</html>
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Путешествия</title>
+<script src="script.js" defer></script>
+</head>
+<body>
+<h1>Мои путешествия</h1>
+
+<input id="tripTitle" placeholder="Название путешествия">
+<input id="tripLocation" placeholder="Место">
+<input id="tripDate" type="date">
+<textarea id="tripDescription" placeholder="Описание"></textarea>
+<button id="addTripBtn">Добавить путешествие</button>
+
+<h2>Список моих путешествий</h2>
+<div id="tripsList"></div>
+</body>
+</html>
+let currentUserId = null;
+
+// Регистрация
+document.getElementById("registerBtn")?.addEventListener("click", async () => {
+  const username = document.getElementById("regUsername").value;
+  const password = document.getElementById("regPassword").value;
+  const res = await fetch("/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, password })
+  });
+  alert((await res.json()).message);
+});
+
+// Вход
+document.getElementById("loginBtn")?.addEventListener("click", async () => {
+  const username = document.getElementById("loginUsername").value;
+  const password = document.getElementById("loginPassword").value;
+  const res = await fetch("/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, password })
+  });
+  const data = await res.json();
+  if (res.ok) {
+    currentUserId = data.userId;
+    window.location.href = "dashboard.html?userId=" + currentUserId;
+  } else {
+    alert(data.message);
+  }
+});
+
+// Добавление путешествия
+document.getElementById("addTripBtn")?.addEventListener("click", async () => {
+  const title = document.getElementById("tripTitle").value;
+  const location = document.getElementById("tripLocation").value;
+  const date = document.getElementById("tripDate").value;
+  const description = document.getElementById("tripDescription").value;
+
+  const params = new URLSearchParams(window.location.search);
+  const userId = params.get("userId");
+
+  const res = await fetch("/trips", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ userId, title, location, date, description })
+  });
+  alert((await res.json()).message);
+  fetchTrips(userId);
+});
+
+// Получение путешествий
+async function fetchTrips(userId) {
+  const res = await fetch(`/trips/${userId}`);
+  const trips = await res.json();
+  const listDiv = document.getElementById("tripsList");
+  listDiv.innerHTML = trips.map(t => `
+    <div>
+      <h3>${t.title}</h3>
+      <p>${t.location} | ${t.date}</p>
+      <p>${t.description}</p>
+    </div>
+  `).join("");
+}
+
+// При открытии dashboard
+window.onload = () => {
+  const params = new URLSearchParams(window.location.search);
+  const userId = params.get("userId");
+  if (userId) fetchTrips(userId);
+};
